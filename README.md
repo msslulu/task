@@ -26,6 +26,7 @@
 | ORM | Drizzle ORM、Drizzle Kit |
 | 部署工具 | Wrangler |
 | 鉴权 | HttpOnly Cookie、Web Crypto API、PBKDF2 |
+| AI 能力 | Cloudflare Workers AI |
 
 ## 环境要求
 
@@ -70,7 +71,7 @@ npm run dev
 http://localhost:8787
 ```
 
-`npm run dev` 会持久化本地 Worker 和 D1 数据到 `.wrangler-local` 目录。
+`npm run dev` 会持久化本地 Worker 和 D1 数据到 `.wrangler-local-v3` 目录。
 
 ### 方式二：前后端分开开发
 
@@ -119,6 +120,52 @@ npm run db:migrate:remote
 - `users`：用户账号
 - `sessions`：登录会话
 - `tasks`：任务数据
+
+## Workers AI：自然语言创建任务
+
+项目已配置 Workers AI Binding，并新增自然语言任务接口。用户登录后可以输入类似下面的描述：
+
+```text
+明天下午整理项目文档并发给团队
+```
+
+Workers AI 会将描述转换成简洁的任务标题，然后保存到当前用户的任务列表中。
+
+`wrangler.jsonc` 中的配置如下：
+
+```jsonc
+{
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  }
+}
+```
+
+后端使用的模型为 `@cf/google/gemma-4-26b-a4b-it`，可以在 `src/index.ts` 中的 `TASK_TITLE_MODEL` 常量进行替换。
+
+### AI 接口
+
+```http
+POST /api/tasks/natural-language
+Content-Type: application/json
+
+{
+  "input": "明天下午整理项目文档并发给团队"
+}
+```
+
+该接口需要登录，并返回创建后的任务对象。Workers AI 会访问 Cloudflare 账户中的模型，即使本地开发也可能产生用量费用；首次运行本地 Worker 前请先执行：
+
+```bash
+npx wrangler login
+```
+
+然后启动：
+
+```bash
+npm run dev
+```
 
 ## Cloudflare D1 配置
 
@@ -252,6 +299,36 @@ Authorization: Bearer <session-token>
 
 密码长度要求至少为 8 个字符，邮箱会在服务端统一转换为小写并校验格式。
 
+### 密码修改与重置
+
+登录后修改密码：
+
+```http
+POST /api/auth/change-password
+Content-Type: application/json
+
+{
+  "currentPassword": "old-password",
+  "newPassword": "new-password"
+}
+```
+
+忘记密码：
+
+```http
+POST /api/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "newPassword": "new-password"
+}
+```
+
+该接口直接重置 Taskflow 账号密码，不涉及 Cloudflare 账号，也不需要邮件服务。由于没有邮箱验证，它适合本地或内部系统使用；公开生产环境应增加额外身份校验。
+
+修改或重置密码后，用户的全部登录会话都会失效，需要重新登录。
+
 ### 任务接口
 
 获取当前用户的任务：
@@ -372,6 +449,7 @@ task-app/
 
 - [Cloudflare Workers](https://developers.cloudflare.com/workers/)
 - [Cloudflare D1](https://developers.cloudflare.com/d1/)
+- [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
 - [Wrangler 命令](https://developers.cloudflare.com/workers/wrangler/commands/)
 - [Hono](https://hono.dev/)
 - [Drizzle ORM](https://orm.drizzle.team/)

@@ -10,10 +10,15 @@
 	"observability": {
 		"enabled": true
 	},
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "task-app-db",
+			"remote": false,
 			"migrations_dir": "drizzle"
 		}
 	],

@@ -166,3 +166,5 @@ dist
 !.env.example
 .wrangler/
 .wrangler-local/
+.wrangler-local-fresh/
+.wrangler-local-v3/

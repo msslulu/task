@@ -67,16 +67,16 @@ function getRequestToken(c: Context<AuthBindings>): string | undefined {
 
 export async function createSession(c: Context<AuthBindings>, userId: number): Promise<void> {
 	const rawToken = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-	const now = new Date();
-	const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000);
-	const db = createDb(c.env.DB);
+	const now = Date.now();
+	const tokenHash = await sha256(rawToken);
+	const expiresAt = now + SESSION_TTL_SECONDS * 1000;
 
-	await db.insert(sessions).values({
-		userId,
-		tokenHash: await sha256(rawToken),
-		expiresAt,
-		createdAt: now,
-	}).run();
+	await c.env.DB
+		.prepare(
+			'INSERT INTO sessions (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)',
+		)
+		.bind(userId, tokenHash, expiresAt, now)
+		.run();
 
 	setCookie(c, SESSION_COOKIE, rawToken, {
 		httpOnly: true,
@@ -93,10 +93,15 @@ export function clearSession(c: Context<AuthBindings>): void {
 
 export async function revokeSession(c: Context<AuthBindings>): Promise<void> {
 	const rawToken = getRequestToken(c);
-	if (rawToken) {
-		await createDb(c.env.DB).delete(sessions).where(eq(sessions.tokenHash, await sha256(rawToken))).run();
+	try {
+		if (rawToken) {
+			const tokenHash = await sha256(rawToken);
+			await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+		}
+	} finally {
+		// Logout should also clear the browser cookie when the session row is already gone.
+		clearSession(c);
 	}
-	clearSession(c);
 }
 
 export async function getCurrentUser(c: Context<AuthBindings>): Promise<AuthUser | null> {

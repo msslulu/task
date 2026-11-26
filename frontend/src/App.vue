@@ -26,18 +26,28 @@ type Filter = 'all' | 'active' | 'completed';
 
 const tasks = ref<Task[]>([]);
 const newTitle = ref('');
+const naturalLanguageInput = ref('');
 const activeFilter = ref<Filter>('all');
 const isLoading = ref(true);
 const isSubmitting = ref(false);
+const isAiSubmitting = ref(false);
 const busyTaskId = ref<number | null>(null);
 const editingTaskId = ref<number | null>(null);
 const editingTitle = ref('');
 const errorMessage = ref('');
 const currentUser = ref<User | null>(null);
-const authMode = ref<'login' | 'register'>('login');
+const authMode = ref<'login' | 'register' | 'forgot'>('login');
 const authEmail = ref('');
 const authPassword = ref('');
 const authLoading = ref(false);
+const resetPassword = ref('');
+const resetPasswordConfirm = ref('');
+const successMessage = ref('');
+const showChangePassword = ref(false);
+const currentPassword = ref('');
+const newPassword = ref('');
+const newPasswordConfirm = ref('');
+const changePasswordLoading = ref(false);
 
 const completedCount = computed(() => tasks.value.filter((task) => task.completed).length);
 const activeCount = computed(() => tasks.value.length - completedCount.value);
@@ -91,6 +101,7 @@ async function submitAuth() {
 
 	authLoading.value = true;
 	errorMessage.value = '';
+	successMessage.value = '';
 	try {
 		const endpoint = authMode.value === 'login' ? '/api/auth/login' : '/api/auth/register';
 		const response = await request<{ data: User }>(endpoint, {
@@ -108,6 +119,64 @@ async function submitAuth() {
 	}
 }
 
+async function requestPasswordReset() {
+	const email = authEmail.value.trim();
+	if (!email || resetPassword.value.length < 8 || resetPassword.value !== resetPasswordConfirm.value || authLoading.value) return;
+
+	authLoading.value = true;
+	errorMessage.value = '';
+	successMessage.value = '';
+	try {
+		const response = await request<{
+			data: { message: string };
+		}>('/api/auth/forgot-password', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ email, newPassword: resetPassword.value }),
+		});
+		authMode.value = 'login';
+		resetPassword.value = '';
+		resetPasswordConfirm.value = '';
+		successMessage.value = response.data.message;
+	} catch (error) {
+		errorMessage.value = error instanceof Error ? error.message : '无法发起密码重置。';
+	} finally {
+		authLoading.value = false;
+	}
+}
+
+async function submitChangePassword() {
+	if (
+		!currentPassword.value ||
+		newPassword.value.length < 8 ||
+		newPassword.value !== newPasswordConfirm.value ||
+		changePasswordLoading.value
+	) return;
+
+	changePasswordLoading.value = true;
+	errorMessage.value = '';
+	successMessage.value = '';
+	try {
+		await request('/api/auth/change-password', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ currentPassword: currentPassword.value, newPassword: newPassword.value }),
+		});
+		showChangePassword.value = false;
+		currentUser.value = null;
+		tasks.value = [];
+		currentPassword.value = '';
+		newPassword.value = '';
+		newPasswordConfirm.value = '';
+		authMode.value = 'login';
+		successMessage.value = '密码已修改，请重新登录。';
+	} catch (error) {
+		errorMessage.value = error instanceof Error ? error.message : '密码修改失败。';
+	} finally {
+		changePasswordLoading.value = false;
+	}
+}
+
 async function logout() {
 	await request('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
 	currentUser.value = null;
@@ -115,6 +184,7 @@ async function logout() {
 	authEmail.value = '';
 	authPassword.value = '';
 	authMode.value = 'login';
+	showChangePassword.value = false;
 }
 
 async function loadTasks() {
@@ -150,6 +220,28 @@ async function addTask() {
 		errorMessage.value = error instanceof Error ? error.message : '无法创建任务。';
 	} finally {
 		isSubmitting.value = false;
+	}
+}
+
+async function createTaskFromNaturalLanguage() {
+	const input = naturalLanguageInput.value.trim();
+	if (!input || isAiSubmitting.value) return;
+
+	isAiSubmitting.value = true;
+	errorMessage.value = '';
+
+	try {
+		const response = await request<SingleTaskResponse>('/api/tasks/natural-language', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ input }),
+		});
+		tasks.value = [response.data, ...tasks.value];
+		naturalLanguageInput.value = '';
+	} catch (error) {
+		errorMessage.value = error instanceof Error ? error.message : '无法使用自然语言创建任务。';
+	} finally {
+		isAiSubmitting.value = false;
 	}
 }
 
@@ -253,6 +345,7 @@ onMounted(loadSession);
 				</a>
 				<div v-if="currentUser" class="account-area">
 					<span class="user-email">{{ currentUser.email }}</span>
+					<button class="logout-button" type="button" @click="showChangePassword = !showChangePassword; errorMessage = ''">修改密码</button>
 					<button class="logout-button" type="button" @click="logout">退出登录</button>
 				</div>
 				<div v-else class="connection-status"><span class="status-dot"></span> 安全登录</div>
@@ -261,10 +354,13 @@ onMounted(loadSession);
 			<section v-if="!currentUser" class="auth-card">
 				<div class="auth-copy">
 					<p class="eyebrow">Taskflow Account <span>✦</span></p>
-					<h1>{{ authMode === 'login' ? '欢迎回来，继续完成重要的事。' : '创建账户，开始你的工作节奏。' }}</h1>
+					<h1 v-if="authMode === 'login'">欢迎回来，继续完成重要的事。</h1>
+					<h1 v-else-if="authMode === 'register'">创建账户，开始你的工作节奏。</h1>
+					<h1 v-else-if="authMode === 'forgot'">忘记密码，重新找回访问权限。</h1>
+					<h1 v-else>设置一个新的密码。</h1>
 					<p class="hero-copy">登录后，你的任务会安全地保存在自己的账户下。</p>
 				</div>
-				<form class="auth-form" @submit.prevent="submitAuth">
+				<form v-if="authMode === 'login' || authMode === 'register'" class="auth-form" @submit.prevent="submitAuth">
 					<label>邮箱<input v-model="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required /></label>
 					<label>密码<input v-model="authPassword" type="password" :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 8 个字符" minlength="8" required /></label>
 					<button class="auth-submit" type="submit" :disabled="authLoading || !authEmail.trim() || authPassword.length < 8">
@@ -274,12 +370,44 @@ onMounted(loadSession);
 					<button class="auth-switch" type="button" @click="authMode = authMode === 'login' ? 'register' : 'login'; errorMessage = ''">
 						{{ authMode === 'login' ? '还没有账户？立即注册' : '已有账户？返回登录' }}
 					</button>
+					<button v-if="authMode === 'login'" class="auth-switch" type="button" @click="authMode = 'forgot'; errorMessage = ''; successMessage = ''">
+						忘记密码？
+					</button>
+				</form>
+				<form v-else-if="authMode === 'forgot'" class="auth-form" @submit.prevent="requestPasswordReset">
+					<label>邮箱<input v-model="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required /></label>
+					<label>新密码<input v-model="resetPassword" type="password" autocomplete="new-password" placeholder="至少 8 个字符" minlength="8" required /></label>
+					<label>确认新密码<input v-model="resetPasswordConfirm" type="password" autocomplete="new-password" placeholder="再次输入新密码" minlength="8" required /></label>
+					<button class="auth-submit" type="submit" :disabled="authLoading || !authEmail.trim() || resetPassword.length < 8 || resetPassword !== resetPasswordConfirm">
+						<span v-if="authLoading" class="spinner"></span>
+						<span v-else>获取重置令牌</span>
+					</button>
+					<button class="auth-switch" type="button" @click="authMode = 'login'; errorMessage = ''; successMessage = ''">返回登录</button>
 				</form>
 			</section>
 
 			<div v-if="!currentUser && errorMessage" class="error-message auth-error" role="alert"><span>!</span>{{ errorMessage }}</div>
+			<div v-if="successMessage" class="success-message" role="status">{{ successMessage }}</div>
 
 			<template v-if="currentUser">
+			<section v-if="showChangePassword" class="password-card">
+				<div>
+					<p class="section-kicker">账户安全</p>
+					<h2>修改密码</h2>
+				</div>
+				<form class="password-form" @submit.prevent="submitChangePassword">
+					<label>当前密码<input v-model="currentPassword" type="password" autocomplete="current-password" required /></label>
+					<label>新密码<input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" required /></label>
+					<label>确认新密码<input v-model="newPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required /></label>
+					<div class="password-actions">
+						<button class="auth-submit" type="submit" :disabled="changePasswordLoading || newPassword.length < 8 || newPassword !== newPasswordConfirm">
+							<span v-if="changePasswordLoading" class="spinner"></span>
+							<span v-else>保存密码</span>
+						</button>
+						<button class="cancel-button" type="button" @click="showChangePassword = false">取消</button>
+					</div>
+				</form>
+			</section>
 			<section class="hero">
 				<div>
 					<p class="eyebrow">今日工作台 <span>✦</span></p>
@@ -328,6 +456,21 @@ onMounted(loadSession);
 					<button type="submit" :disabled="isSubmitting || !newTitle.trim()">
 						<span v-if="isSubmitting" class="spinner"></span>
 						<span v-else>添加任务</span>
+					</button>
+				</form>
+
+				<form class="ai-task-form" @submit.prevent="createTaskFromNaturalLanguage">
+					<div class="ai-task-copy">
+						<span class="ai-badge">AI</span>
+						<div>
+							<strong>用自然语言创建</strong>
+							<span>例如：明天下午整理项目文档并发给团队</span>
+						</div>
+					</div>
+					<textarea v-model="naturalLanguageInput" maxlength="1000" rows="2" placeholder="描述你想完成的事情..." aria-label="自然语言任务描述"></textarea>
+					<button type="submit" :disabled="isAiSubmitting || !naturalLanguageInput.trim()">
+						<span v-if="isAiSubmitting" class="spinner"></span>
+						<span v-else>智能创建</span>
 					</button>
 				</form>
 

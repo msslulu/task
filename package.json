@@ -6,12 +6,12 @@
   "scripts": {
     "build": "vite build",
     "deploy": "npm run build && npm run db:migrate:remote && wrangler deploy",
-    "dev": "wrangler dev --test-scheduled --persist-to .wrangler-local",
+    "dev": "wrangler dev --test-scheduled --persist-to .wrangler-local-v3",
     "dev:client": "vite",
-    "start": "wrangler dev --test-scheduled --persist-to .wrangler-local",
+    "start": "wrangler dev --test-scheduled --persist-to .wrangler-local-v3",
     "cf-typegen": "wrangler types",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "wrangler d1 migrations apply task-app-db --local --persist-to .wrangler-local",
+    "db:migrate:local": "wrangler d1 migrations apply task-app-db --local --persist-to .wrangler-local-v3",
     "db:migrate:remote": "wrangler d1 migrations apply task-app-db --remote"
   },
   "devDependencies": {
@@ -20,7 +20,7 @@
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.5.2",
     "vite": "^8.3.8",
-    "wrangler": "^4.163.0"
+    "wrangler": "^4.168.0"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
